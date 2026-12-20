@@ -269,6 +269,7 @@ function task(
   return {
     task: {
       id: "review",
+      parent_id: null,
       parent_thread_id: "parent",
       parent_run_id: "parent-run",
       title: "Review",
@@ -283,6 +284,12 @@ function task(
     authorization_required: authorizationRequired,
   };
 }
+
+const coordinatorChild = {
+  parent_id: "coordinator",
+  parent_thread_id: null,
+  parent_run_id: null,
+};
 
 function clarificationMessages(
   id: string,
@@ -837,6 +844,7 @@ it.each([
   async (lastRead, label) => {
     const threadId = "coord-worker-review";
     const item = task(threadId);
+    item.task = { ...item.task, ...coordinatorChild };
     item.execution = {
       id: "turn-2",
       status: "success",
@@ -856,6 +864,8 @@ it.each([
     showChat(threadId);
 
     const file = await screen.findByText("plan.md");
+    expect(screen.queryByText("Sending will reopen this worker")).toBeNull();
+    expect(screen.queryByPlaceholderText(enUS.inputBox.placeholder)).toBeNull();
     expect(screen.getByText("Prerequisite file")).toBeDefined();
     expect(screen.getByText(label)).toBeDefined();
     expect(file.closest("details")?.open).toBe(false);
@@ -871,6 +881,55 @@ it.each([
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
   },
 );
+
+it.each([
+  ["failed", "error"],
+  ["cancelled", "stopped"],
+] as const)(
+  "keeps a %s coordinator child read-only even with a stale approval",
+  async (status, executionStatus) => {
+    const threadId = "coord-worker-review";
+    const item = task(threadId, false, status);
+    item.task = { ...item.task, ...coordinatorChild };
+    item.execution = {
+      id: "execution",
+      status: executionStatus,
+      run_id: "run",
+      pause_kind: null,
+      error: "Worker stopped",
+    };
+    mocks.approvalRequests = approvalRequests();
+    mocks.fetch.mockResolvedValueOnce(Response.json(item));
+    showChat(threadId);
+
+    await screen.findByText("Worker stopped");
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Approve" })
+        .disabled,
+    ).toBe(true);
+    expect(screen.queryByPlaceholderText(enUS.inputBox.placeholder)).toBeNull();
+  },
+);
+
+it("keeps follow-ups and replies available on an active coordinator child", async () => {
+  const threadId = "coord-worker-review";
+  const running = task(threadId, false, "running");
+  running.task = { ...running.task, ...coordinatorChild };
+  const paused = pausedTask(threadId, "question", "interrupt");
+  paused.task = running.task;
+  mocks.fetch
+    .mockResolvedValueOnce(Response.json(running))
+    .mockResolvedValueOnce(Response.json(paused));
+  const client = new QueryClient();
+  showChat(threadId, client);
+  await waitFor(() => expect(send().disabled).toBe(false));
+  await act(async () => {
+    await client.refetchQueries({ queryKey: COORDINATION_TASKS_QUERY_KEY });
+  });
+  await screen.findByText("Which city?");
+  fireEvent.change(replyInput(), { target: { value: "Beijing" } });
+  expect(replyButton().disabled).toBe(false);
+});
 
 it("shows the worker execution error above the composer", async () => {
   const threadId = "coord-worker-review";

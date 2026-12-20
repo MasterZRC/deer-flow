@@ -8,6 +8,7 @@ export type TaskStatus =
 
 export type TaskRecord = {
   id: string;
+  parent_id?: string | null;
   parent_thread_id: string | null;
   parent_run_id: string | null;
   title: string | null;

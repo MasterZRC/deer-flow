@@ -58,6 +58,7 @@ import {
   resumeCoordinationTask,
   useCoordinationTaskByThread,
   useThreadCoordinationTasks,
+  workerInputState,
   workerPauseKey,
   workerReplyState,
 } from "@/core/coordination";
@@ -149,9 +150,7 @@ export default function ChatPage() {
     workerDataEnabled && !isManagedWorkerThread ? threadId : undefined,
   );
   const parentThreadId = workerTask?.task.parent_thread_id;
-  const workerStatus = workerTask?.task.status;
-  const workerSettled =
-    workerStatus === "succeeded" || workerStatus === "failed";
+  const workerInput = workerInputState(workerTask?.task);
   const workerAuthorizationRequired =
     workerTask?.authorization_required === true;
   const canRenewWorkerAuthorization = hasPermission(
@@ -162,8 +161,7 @@ export default function ChatPage() {
     canRenewWorkerAuthorization &&
     !workerLookupUnresolved &&
     !workerAuthorizationRequired &&
-    workerStatus !== "cancelled" &&
-    workerStatus !== "cancelling";
+    workerInput.acceptsInput;
   // Project-scoped new chat: `/workspace/chats/new?project={id}` assigns the
   // thread to the project on the FIRST submit — primarily via an explicit
   // `POST /api/threads` pre-create with `project_id`, with the run-request
@@ -1100,7 +1098,7 @@ export default function ChatPage() {
                         }
                         canCancel={canStopStreaming}
                       />
-                      {workerSettled &&
+                      {workerInput.reopens &&
                         canCreateRuns &&
                         !thread.isLoading &&
                         !hasPendingApproval && (
@@ -1131,7 +1129,7 @@ export default function ChatPage() {
                             )
                           }
                         />
-                      ) : (
+                      ) : workerInput.closedChild ? null : (
                         <InputBox
                           className={cn(
                             "bg-background/5 w-full",

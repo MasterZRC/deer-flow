@@ -3,7 +3,20 @@ import type { Message } from "@langchain/langgraph-sdk";
 import { hasOpenHumanInputRequest } from "@/core/messages/human-input";
 import { isHiddenFromUIMessage } from "@/core/messages/utils";
 
-import type { PendingInput, TaskSummary } from "./types";
+import type { PendingInput, TaskRecord, TaskSummary } from "./types";
+
+export function workerInputState(task?: TaskRecord) {
+  const status = task?.status;
+  const settled = status === "succeeded" || status === "failed";
+  const closedChild =
+    task?.parent_id != null && (settled || status === "cancelled");
+  return {
+    closedChild,
+    reopens: settled && !closedChild,
+    acceptsInput:
+      !closedChild && status !== "cancelled" && status !== "cancelling",
+  };
+}
 
 export function formatWorkerInterruptPrompt(input?: PendingInput | null) {
   if (input?.kind !== "interrupt") return undefined;

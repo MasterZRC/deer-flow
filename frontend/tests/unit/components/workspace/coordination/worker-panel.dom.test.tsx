@@ -183,6 +183,7 @@ function worker(
     task: {
       id,
       title: id,
+      parent_id: null,
       parent_thread_id: "parent",
       parent_run_id: "run",
       objective: id,
@@ -192,7 +193,7 @@ function worker(
     },
     execution: {
       id: "run",
-      status,
+      status: status === "succeeded" ? "success" : status,
       run_id: "run",
       pause_kind: waiting ? "clarification" : null,
       artifacts: [],
@@ -202,6 +203,12 @@ function worker(
     authorization_required: false,
   };
 }
+
+const coordinatorChild = {
+  parent_id: "coordinator",
+  parent_thread_id: null,
+  parent_run_id: null,
+};
 
 function Providers({
   children,
@@ -465,6 +472,7 @@ it("sends a follow-up on the original worker thread without crypto.randomUUID", 
 
 it("separates the prerequisite snapshot from the worker's own artifacts", () => {
   const task = worker("Review", "succeeded");
+  task.task = { ...task.task, ...coordinatorChild };
   const name = `${"long-name-".repeat(12)}.csv`;
   task.execution = {
     id: "execution",
@@ -485,6 +493,9 @@ it("separates the prerequisite snapshot from the worker's own artifacts", () => 
   openWorker(task);
 
   expect(screen.getByText("Read this turn")).toBeDefined();
+  expect(
+    screen.queryByRole("button", { name: "Continue this worker" }),
+  ).toBeNull();
   const file = screen.getByText(name);
   expect(file.closest("details")?.open).toBe(false);
   fireEvent.click(file);
@@ -498,6 +509,25 @@ it("separates the prerequisite snapshot from the worker's own artifacts", () => 
   expect(
     screen.getByRole("link", { name: "review.md" }).getAttribute("href"),
   ).toBe("/api/coordination/tasks/Review/artifacts/output");
+});
+
+it("closes an open follow-up when a coordinator child fails", async () => {
+  const running = worker("Review", "running");
+  running.task = { ...running.task, ...coordinatorChild };
+  const failed = {
+    ...running,
+    task: { ...running.task, status: "failed" as const },
+    execution: { ...running.execution!, status: "error", error: "Stopped" },
+  };
+  mocks.getTask.mockResolvedValue(failed);
+  openWorker(running);
+  fireEvent.click(continueWorker());
+  expect(workerInput()).toBeDefined();
+  await screen.findByText("Stopped");
+  expectComposerHidden();
+  expect(
+    screen.queryByRole("button", { name: "Continue this worker" }),
+  ).toBeNull();
 });
 
 it.each(["succeeded", "running"] as const)(
@@ -669,6 +699,7 @@ it("preserves a follow-up across task refreshes and isolates replies by pause", 
 it("shows the raw interrupt question without a matching chat message and submits its reply", async () => {
   const question = "Which region should I review?";
   const paused = pausedWorker("run-1", "graph-pause", question);
+  paused.task = { ...paused.task, ...coordinatorChild };
   mocks.getTask.mockResolvedValue(paused);
   mocks.fetchWrite.mockResolvedValue(Response.json(paused));
   openWorker(worker("Review", "running"));

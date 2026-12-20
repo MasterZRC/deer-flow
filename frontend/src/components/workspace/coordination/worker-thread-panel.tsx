@@ -32,6 +32,7 @@ import {
   resumeCoordinationTask,
   submitCoordinationInput,
   useCoordinationTask,
+  workerInputState,
   workerPauseKey,
   workerReplyState,
   type TaskSummary,
@@ -183,15 +184,13 @@ function WorkerConversation({
     stream.hasPendingApproval ||
     execution?.pending_input?.kind === "hitl_approval";
   const pendingInput = execution?.pending_input;
-  const settled = task.status === "succeeded" || task.status === "failed";
+  const workerInput = workerInputState(task);
   const status = workerStatus(item);
   const statusLabel = useWorkerStatusLabel(status);
   const authorizationRequired = item.authorization_required;
   const canCreateRuns = hasPermission(user, PERMISSIONS.RUNS_CREATE);
   const editable =
-    canCreateRuns &&
-    !authorizationRequired &&
-    !["cancelling", "cancelled"].includes(task.status);
+    canCreateRuns && !authorizationRequired && workerInput.acceptsInput;
   const canReply = editable && !needsApproval;
   const { activeRequestId, needsReply: showReplyComposer } = workerReplyState(
     canReply ? item : undefined,
@@ -521,7 +520,7 @@ function WorkerConversation({
               });
             } else {
               await send({ content: message });
-              if (settled) setComposerOpen(false);
+              if (workerInput.reopens) setComposerOpen(false);
             }
           }}
         />

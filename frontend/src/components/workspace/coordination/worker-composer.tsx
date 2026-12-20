@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   formatWorkerInterruptPrompt,
+  workerInputState,
   workerPauseKey,
   type TaskSummary,
 } from "@/core/coordination";
@@ -66,8 +67,7 @@ export function WorkerComposer({
   const inputLabel = reply
     ? t.coordinationTasks.replyToWorker
     : t.coordinationTasks.followUp;
-  const showReopenHint =
-    !reply && (task.status === "succeeded" || task.status === "failed");
+  const showReopenHint = !reply && workerInputState(task).reopens;
 
   // A task summary can expose the same clarification before its request ID arrives.
   const provisionalKey =
