@@ -49,8 +49,9 @@ Content-Type: application/json
 ```
 
 The optional `run` object accepts a positive integer `recursion_limit` and
-boolean `thinking_enabled` and `is_plan_mode` flags. Omit any field to use the
-normal run default. Each admission caps the requested recursion limit at the
+boolean `thinking_enabled` and `is_plan_mode` flags. Coordinators also support
+[file handoff](#read-a-prerequisite-file). Omit any field to use the normal
+run default. Each admission caps the requested recursion limit at the
 Gateway's current `max_recursion_limit`. The task view shows the requested
 settings in `task.run_settings`, or `null` when the task uses defaults.
 Settings are saved at creation and apply to every turn, including follow-ups,
@@ -225,7 +226,9 @@ reuses those IDs. A change to an accepted decision returns a conflict.
 The Gateway admits a queued child when its prerequisites succeed. It freezes
 the visible prerequisite reply text into the dependent Worker's input. An
 unsuccessful prerequisite prevents admission and settles its dependents as
-failed. Children share the root's revocable authorization.
+failed. Children share the root's revocable authorization. Once a child
+finishes, its chat remains available for inspection and downloads. Sending
+a message cannot reopen a finished child.
 
 The parent task view lists child IDs, statuses, result references and artifact
 endpoints, including children from earlier plans. Only the current plan's
@@ -233,3 +236,76 @@ children determine the root outcome. After restart, the
 Gateway continues from the saved decision or retries a planner interrupted
 before it committed. A replay reuses the original input message IDs. Later
 input stays in the same Task's inbox.
+
+### Read a prerequisite file
+
+Suppose one Worker prepares a quote and another totals it. Each has a separate
+workspace. Passing a path such as `/mnt/user-data/outputs/items.csv` in a reply
+does not give the second Worker the first Worker's file.
+
+To let the planner request a file, enable handoff when creating the root task.
+The receiving Worker's model can see the file contents, which can also appear
+in its tool messages and checkpoints. Enable this only for files you intend
+to share with that Worker.
+
+```http
+POST /api/coordination/tasks
+Content-Type: application/json
+
+{
+  "request_id": "quote-27",
+  "coordinator": true,
+  "objective": "Have one Worker present one items.csv with amounts 100 and 200. Have a second Worker read that delivery and total the amounts.",
+  "run": {"allow_artifact_handoff": true}
+}
+```
+
+The flag gives the planner a choice. The planner selects a single direct
+prerequisite with `artifact_from` in its `submit_task_decision` call.
+For example, it can submit this plan.
+
+```json
+{
+  "tasks": [
+    {"key": "quote", "objective": "Write items.csv with amounts 100 and 200 and present only that file."},
+    {"key": "total", "objective": "Read the delivered file and total its amounts.", "depends_on": ["quote"], "artifact_from": "quote"}
+  ]
+}
+```
+
+Without both the flag and the selected dependency, Workers continue to receive
+prerequisite replies as text only. With a selection, the successful source
+execution must have presented exactly one file of at most 8 KiB (8,192 bytes).
+If it presented no files, several files or a larger file, the receiving task
+fails before its Run starts. Check its `execution.error`.
+
+When preparing the receiving Worker, the Gateway pins the captured delivery.
+The Worker calls `read_prerequisite_artifact` without arguments. It receives
+untrusted data encoded as UTF-8 text or base64. The tool checks the current
+plan and grant, reads the stored bytes by ID and checks their size and
+SHA-256. Replacing the working file or restarting the Gateway leaves the
+selected version unchanged. A new input to the root invalidates reads
+under the earlier plan. Revoking a grant stops subsequent reads. It
+cannot recall data already returned.
+
+Tool authorization and output limits still apply. If the encoded response
+exceeds the configured limit, the tool fails without returning a partial
+file or recording a successful read. A subsequent turn keeps the same
+file and the previous read ID until it reads the file again.
+
+Inspect `execution.artifact_handoff` on the receiving child in
+`GET /api/coordination/tasks/{task_id}`. It identifies the source task,
+execution, artifact, original path, size and SHA-256. Download that version
+at `GET /api/coordination/tasks/{source_task_id}/artifacts/{artifact_id}`.
+The receiving Worker's chat also links to the snapshot.
+
+| Evidence | Meaning |
+| --- | --- |
+| No `artifact_handoff` | The execution has no bound file. |
+| `last_read_execution_id` is `null` | The file is bound. The host has no record of a successful read. |
+| It matches `execution.id` | The host read and checked the snapshot for this execution. |
+| It names another execution | A previous turn read the snapshot. |
+
+The read record cannot establish how the model used the file. A task can
+succeed without reading it or report an incorrect total after a successful
+read. Check the reported amount against the original CSV independently.
