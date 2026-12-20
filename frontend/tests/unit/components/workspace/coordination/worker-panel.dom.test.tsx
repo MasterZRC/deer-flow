@@ -463,6 +463,43 @@ it("sends a follow-up on the original worker thread without crypto.randomUUID", 
   await waitFor(expectComposerHidden);
 });
 
+it("separates the prerequisite snapshot from the worker's own artifacts", () => {
+  const task = worker("Review", "succeeded");
+  const name = `${"long-name-".repeat(12)}.csv`;
+  task.execution = {
+    id: "execution",
+    run_id: "run",
+    status: "success",
+    pause_kind: null,
+    artifacts: [{ id: "output", source_path: "/outputs/review.md" }],
+    artifact_handoff: {
+      source_task_id: "Data / east",
+      source_execution_id: "source-run",
+      artifact_id: "snapshot #1",
+      source_path: `/outputs/${name}`,
+      sha256: "01".repeat(32),
+      size: 1,
+      last_read_execution_id: "execution",
+    },
+  };
+  openWorker(task);
+
+  expect(screen.getByText("Read this turn")).toBeDefined();
+  const file = screen.getByText(name);
+  expect(file.closest("details")?.open).toBe(false);
+  fireEvent.click(file);
+  expect(screen.getByText("01".repeat(32))).toBeDefined();
+  expect(screen.getByText("1 byte")).toBeDefined();
+  const original = screen.getByRole("link", { name: "Download original" });
+  expect(original.getAttribute("href")).toBe(
+    "/api/coordination/tasks/Data%20%2F%20east/artifacts/snapshot%20%231",
+  );
+  expect(original.hasAttribute("download")).toBe(true);
+  expect(
+    screen.getByRole("link", { name: "review.md" }).getAttribute("href"),
+  ).toBe("/api/coordination/tasks/Review/artifacts/output");
+});
+
 it.each(["succeeded", "running"] as const)(
   "shows the %s worker's progress and artifacts with a dismissible follow-up",
   (status) => {
@@ -472,6 +509,7 @@ it.each(["succeeded", "running"] as const)(
     ];
     openWorker(task);
     expect(screen.getByText("Worker messages")).toBeDefined();
+    expect(screen.queryByText("Prerequisite file")).toBeNull();
     expect(screen.getByText("review.md").closest("details")?.open).toBe(true);
     expectComposerHidden();
     fireEvent.click(continueWorker());

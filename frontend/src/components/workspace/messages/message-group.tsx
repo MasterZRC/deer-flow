@@ -48,7 +48,7 @@ import {
   extractTextFromMessage,
 } from "@/core/messages/utils";
 import type { ArtifactEntry } from "@/core/threads/types";
-import { stringArg } from "@/core/tools/utils";
+import { defaultToolLabel, stringArg } from "@/core/tools/utils";
 import { extractTitleFromMarkdown } from "@/core/utils/markdown";
 import { env } from "@/env";
 import { cn, externalLinkClass } from "@/lib/utils";
@@ -1336,7 +1336,7 @@ function ToolCall({
     return (
       <ChainOfThoughtStep
         key={id}
-        label={resolveLabel(description ?? t.toolCalls.useTool(name))}
+        label={resolveLabel(description ?? defaultToolLabel(name, t))}
         icon={WrenchIcon}
       >
         {renderArtifactBadges(artifacts)}

@@ -837,6 +837,15 @@ export interface Translations {
     back: string;
     switchWorker: string;
     artifacts: string;
+    artifactHandoff: {
+      title: string;
+      noRead: string;
+      readThisTurn: string;
+      readEarlier: string;
+      sha256: string;
+      size: (bytes: number) => string;
+      download: string;
+    };
     needsApproval: string;
     authorizationRequired: string;
     authorizationExpired: string;
@@ -1893,6 +1902,7 @@ export interface Translations {
     viewWebPage: string;
     listFolder: string;
     readFile: string;
+    readPrerequisiteFile: string;
     writeFile: string;
     clickToViewContent: string;
     writeTodos: string;

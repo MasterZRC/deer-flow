@@ -31,6 +31,12 @@ export function explainLastToolCall(message: AIMessage, t: Translations) {
   return t.common.thinking;
 }
 
+export function defaultToolLabel(name: string, t: Translations) {
+  return name === "read_prerequisite_artifact"
+    ? t.toolCalls.readPrerequisiteFile
+    : t.toolCalls.useTool(name);
+}
+
 export function explainToolCall(toolCall: ToolCall, t: Translations) {
   const query = stringArg(toolCall.args, "query");
   if (
@@ -47,6 +53,6 @@ export function explainToolCall(toolCall: ToolCall, t: Translations) {
   }
   return (
     stringArg(toolCall.args, "description") ??
-    t.toolCalls.useTool(toolCall.name)
+    defaultToolLabel(toolCall.name, t)
   );
 }

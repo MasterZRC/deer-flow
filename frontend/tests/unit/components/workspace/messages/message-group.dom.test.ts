@@ -6,6 +6,8 @@ import { createElement } from "react";
 import { MessageGroup } from "@/components/workspace/messages/message-group";
 import { I18nContext } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
+import { zhCN } from "@/core/i18n/locales/zh-CN";
+import { buildTokenDebugSteps } from "@/core/messages/usage-model";
 
 rs.mock("@/components/workspace/artifacts", () => ({
   useArtifacts: () => ({
@@ -83,6 +85,48 @@ describe("MessageGroup web search reconciliation", () => {
     expect(link.getAttribute("href")).toBe(url);
   });
 });
+
+it.each([
+  ["en-US", "success", false, enUS, "Read prerequisite file"],
+  ["zh-CN", "error", false, zhCN, "读取前置任务文件"],
+  ["en-US", "error", true, enUS, "Read prerequisite file"],
+] as const)(
+  "labels a prerequisite file read in %s (%s, token debug %s)",
+  (locale, status, debug, t, label) => {
+    const name = "read_prerequisite_artifact";
+    const messages: Message[] = [
+      {
+        id: "ai",
+        type: "ai",
+        content: "",
+        tool_calls: [{ id: "read", name, args: {} }],
+      },
+      {
+        id: "result",
+        type: "tool",
+        name,
+        tool_call_id: "read",
+        content: status === "error" ? "Unavailable" : "File contents",
+        status,
+      },
+    ];
+    render(
+      createElement(
+        I18nContext.Provider,
+        { value: { locale, t, setLocale: () => undefined } },
+        createElement(MessageGroup, {
+          messages,
+          tokenDebugSteps: debug
+            ? buildTokenDebugSteps(messages, t)
+            : undefined,
+        }),
+      ),
+    );
+    expect(screen.getByText(label)).toBeDefined();
+    expect(screen.queryByText(/read_prerequisite_artifact/)).toBeNull();
+    expect(!!screen.queryByText(t.toolCalls.failed)).toBe(status === "error");
+  },
+);
 
 describe("MessageGroup computer steps", () => {
   function computerGroup(name: string, args: Record<string, unknown>) {

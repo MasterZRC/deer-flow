@@ -22,6 +22,16 @@ export type TaskArtifact = {
   source_path: string;
 };
 
+export type ArtifactHandoff = {
+  source_task_id: string;
+  source_execution_id: string;
+  artifact_id: string;
+  source_path: string;
+  sha256: string;
+  size: number;
+  last_read_execution_id: string | null;
+};
+
 export type PendingInput = {
   kind: "clarification" | "hitl_approval" | "interrupt";
   interrupt_id?: string | null;
@@ -44,6 +54,7 @@ export type TaskSummary = {
     error?: string | null;
     pending_input?: PendingInput | null;
     artifacts?: TaskArtifact[];
+    artifact_handoff?: ArtifactHandoff;
   } | null;
   waiting_for_input: boolean;
   authorization_required: boolean;

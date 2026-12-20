@@ -93,6 +93,7 @@ false` hides an entry users cannot access; `isDisabled: true` greys a page
 
 ## Artifact selection
 
+- A read this turn requires `last_read_execution_id === execution.id`.
 - **Artifact rewrite state outlives its panel.** Opening side chat unmounts the
   file detail. Keep the source range and revision in the sidecar provider, apply
   through the shared draft store, and preserve the revision-checked Save path.

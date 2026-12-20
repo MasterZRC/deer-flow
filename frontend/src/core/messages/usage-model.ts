@@ -2,6 +2,7 @@ import type { Message } from "@langchain/langgraph-sdk";
 
 import type { Translations } from "@/core/i18n/locales/types";
 import { getToolCalls } from "@/core/messages/tool-calls";
+import { defaultToolLabel } from "@/core/tools/utils";
 
 import { getUsageMetadata, type TokenUsage } from "./usage";
 import { extractContentFromMessage } from "./utils";
@@ -303,7 +304,7 @@ function describeToolCall(
     return toolCall.args.description;
   }
 
-  return t.toolCalls.useTool(toolCall.name);
+  return defaultToolLabel(toolCall.name, t);
 }
 
 function normalizeTokenUsageAttribution(

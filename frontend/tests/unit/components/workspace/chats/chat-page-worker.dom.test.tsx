@@ -828,6 +828,50 @@ it("reports a failed task cancellation and still refreshes the worker", async ()
   toastError.mockRestore();
 });
 
+it.each([
+  [null, "No read recorded"],
+  ["turn-2", "Read this turn"],
+  ["turn-1", "Read in an earlier turn"],
+])(
+  "shows the prerequisite file in worker chat for last read %s",
+  async (lastRead, label) => {
+    const threadId = "coord-worker-review";
+    const item = task(threadId);
+    item.execution = {
+      id: "turn-2",
+      status: "success",
+      run_id: "run-2",
+      pause_kind: null,
+      artifact_handoff: {
+        source_task_id: "draft",
+        source_execution_id: "source-turn",
+        artifact_id: "file-1",
+        source_path: "/mnt/user-data/outputs/plan.md",
+        sha256: "ab".repeat(32),
+        size: 1234,
+        last_read_execution_id: lastRead,
+      },
+    };
+    mocks.fetch.mockResolvedValueOnce(Response.json(item));
+    showChat(threadId);
+
+    const file = await screen.findByText("plan.md");
+    expect(screen.getByText("Prerequisite file")).toBeDefined();
+    expect(screen.getByText(label)).toBeDefined();
+    expect(file.closest("details")?.open).toBe(false);
+    fireEvent.click(file);
+    expect(file.closest("details")?.open).toBe(true);
+    expect(screen.getByText("ab".repeat(32))).toBeDefined();
+    expect(screen.getByText("1,234 bytes")).toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Download original" })
+        .getAttribute("href"),
+    ).toBe("/api/coordination/tasks/draft/artifacts/file-1");
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  },
+);
+
 it("shows the worker execution error above the composer", async () => {
   const threadId = "coord-worker-review";
   const item = task(threadId, false, "failed");
@@ -842,6 +886,7 @@ it("shows the worker execution error above the composer", async () => {
   showChat(threadId);
   const error = await screen.findByRole("alert");
   expect(error.textContent).toBe("Worker could not be admitted");
+  expect(screen.queryByText("Prerequisite file")).toBeNull();
   expect(
     error.compareDocumentPosition(composer()) &
       Node.DOCUMENT_POSITION_FOLLOWING,

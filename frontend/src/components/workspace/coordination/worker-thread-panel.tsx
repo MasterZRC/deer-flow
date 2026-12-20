@@ -60,6 +60,7 @@ import {
   workerStatus,
   WorkerStatusDot,
 } from "./session-relations-card";
+import { WorkerArtifactHandoff } from "./worker-artifact-handoff";
 import { WorkerAuthorizationAlert } from "./worker-authorization-alert";
 import { useWorkerDrafts, WorkerComposer } from "./worker-composer";
 
@@ -410,6 +411,7 @@ function WorkerConversation({
         </Button>
       </header>
 
+      <WorkerArtifactHandoff execution={execution} className="border-b" />
       {authorizationRequired && (
         <div className="border-b px-3 py-2">
           <WorkerAuthorizationAlert

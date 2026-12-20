@@ -12,6 +12,7 @@ import { ArtifactTrigger } from "@/components/workspace/artifacts";
 import { BrowserTrigger } from "@/components/workspace/browser-view";
 import { ContextUsageBadge } from "@/components/workspace/context-usage-badge";
 import { ThreadWorkersTrigger } from "@/components/workspace/coordination/session-relations-card";
+import { WorkerArtifactHandoff } from "@/components/workspace/coordination/worker-artifact-handoff";
 import { WorkerAuthorizationAlert } from "@/components/workspace/coordination/worker-authorization-alert";
 import {
   useWorkerDrafts,
@@ -1073,6 +1074,10 @@ export default function ChatPage() {
                       {modelChoiceSummary}
                     </p>
                   )}
+                  <WorkerArtifactHandoff
+                    execution={workerExecution}
+                    className="mb-2 rounded-lg border"
+                  />
                   {workerTask?.authorization_required && (
                     <div className="mb-2">
                       <WorkerAuthorizationAlert
