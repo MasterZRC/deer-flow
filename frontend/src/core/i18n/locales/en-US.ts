@@ -961,6 +961,11 @@ export const enUS: Translations = {
     title: "Subagent batches",
     description: "Background batch work with saved progress.",
     followUpPending: "The requested follow-up will continue after this batch.",
+    followUpUnknown: "Follow-up is blocked by items with unknown outcomes.",
+    outcomeUnknown: "Outcome unknown",
+    outcomeUnknownCount: (count) => `Outcome unknown: ${count}`,
+    outcomeUnknownHint:
+      "The worker’s lease expired before its result was saved. The operation may have taken effect. This item will not be retried automatically; dependent items remain blocked.",
     followUpStopped: "Automatic follow-up has stopped.",
     workerUnavailable:
       "The batch worker is not running. Historical batches remain available in read-only mode.",

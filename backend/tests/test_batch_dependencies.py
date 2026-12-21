@@ -1,7 +1,7 @@
 """Native batch dependencies use committed outcomes without occupying worker slots."""
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -138,8 +138,9 @@ async def test_cancelled_batch_does_not_release_waiting_dependencies(repo):
 
 
 @pytest.mark.asyncio
-async def test_capped_attempt_can_retry_before_releasing_its_dependent(repo):
-    await create(repo, [{"key": "a", "prompt": "A"}, {"key": "b", "prompt": "Use A", "depends_on": ["a"]}], max_attempts=3)
+@pytest.mark.parametrize("policy", ["retry", "conservative"])
+async def test_capped_attempt_can_retry_before_releasing_its_dependent(repo, policy):
+    await create(repo, [{"key": "a", "prompt": "A"}, {"key": "b", "prompt": "Use A", "depends_on": ["a"]}], max_attempts=3, execution_spec={"lease_recovery_policy": policy})
     first = (await claim(repo))[0]
     await finish(repo, first, succeeded=False, stop_reason="turn_capped", error="No usable partial result")
     retry = (await claim(repo))[0]
@@ -148,3 +149,50 @@ async def test_capped_attempt_can_retry_before_releasing_its_dependent(repo):
     ready = await claim(repo)
     assert [item["item_key"] for item in ready] == ["b"]
     assert ready[0]["attempt"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("running", [False, True])
+@pytest.mark.parametrize("attempts", [1, 3])
+async def test_conservative_expiry_blocks_uncertain_item_and_preserves_completed_work(repo, running, attempts):
+    items = [{"key": "a", "prompt": "Write"}, {"key": "b", "prompt": "Use A", "depends_on": ["a"]}, {"key": "c", "prompt": "Independent"}]
+    await create(repo, items, max_attempts=attempts, execution_spec={"lease_recovery_policy": "conservative"}, continuation={"prompt": "Summarize"})
+    # A repeated admission with different host settings must not replace the
+    # original durable policy. Restart recovery reads this saved specification.
+    await create(repo, items, execution_spec={"lease_recovery_policy": "retry"})
+    now = datetime.now(UTC)
+    claimed = {item["item_key"]: item for item in await claim(repo)}
+    if running:
+        assert await repo.mark_item_running(claimed["a"]["id"], lease_owner="worker", now=now)
+    await finish(repo, claimed["c"])
+    completed = (await repo.list_items("batch", user_id="owner", include_result=True))[2]
+    later = now + timedelta(seconds=121)
+    reopened = SubagentBatchRepository(repo._sf)
+    assert await reopened.claim_items(now=later, lease_owner="replacement", lease_seconds=120, limit=3) == []
+    saved = await reopened.list_items("batch", user_id="owner", include_result=True)
+    assert [item["status"] for item in saved] == ["outcome_unknown", "pending", "succeeded"]
+    assert saved[0]["attempt"] == 1 and saved[1]["attempt"] == 0
+    assert saved[0]["completed_at"] is None and saved[2] == completed
+    batch = await reopened.get_batch("batch", user_id="owner")
+    assert batch["counts"]["outcome_unknown"] == 1 and batch["completed_at"] is None
+    assert await reopened.claim_continuations(now=later, lease_owner="followup", lease_seconds=120) == []
+    assert await reopened.retry_item("batch", saved[0]["id"], user_id="owner") is None
+    await finish(repo, claimed["a"])  # A late acknowledgement cannot replace uncertainty.
+    assert await reopened.list_items("batch", user_id="owner", include_result=True) == saved
+    await reopened.pause_batch("batch", user_id="owner")
+    await reopened.resume_batch("batch", user_id="owner")
+    assert await reopened.claim_items(now=later, lease_owner="replacement", lease_seconds=120, limit=3) == []
+    await reopened.cancel_batch("batch", user_id="owner")
+    cancelled = (await reopened.list_items("batch", user_id="owner"))[0]
+    assert cancelled["status"] == "cancelled" and "unknown" in cancelled["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("policy", [None, "retry"])
+async def test_legacy_and_retry_policies_still_reclaim_expired_items(repo, policy):
+    await create(repo, [{"key": "a", "prompt": "A"}], max_attempts=3, execution_spec={} if policy is None else {"lease_recovery_policy": policy})
+    now = datetime.now(UTC)
+    first = (await claim(repo))[0]
+    second = (await repo.claim_items(now=now + timedelta(seconds=121), lease_owner="replacement", lease_seconds=120, limit=1))[0]
+    assert second["id"] == first["id"] and second["attempt"] == 2
+    assert "outcome_unknown" not in (await repo.get_batch("batch", user_id="owner"))["counts"]

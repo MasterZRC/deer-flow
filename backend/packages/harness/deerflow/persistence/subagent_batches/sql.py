@@ -194,6 +194,8 @@ class SubagentBatchRepository:
         counts = await self._counts(session, batch.id)
         data = self._batch_dict(batch)
         data["counts"] = {status: counts.get(status, 0) for status in ("pending", "queued", "leased", "running", "succeeded", "failed", "cancelled")}
+        if counts["outcome_unknown"]:
+            data["counts"]["outcome_unknown"] = counts["outcome_unknown"]
         return data
 
     async def get_batch(self, batch_id: str, *, user_id: str) -> dict[str, Any] | None:
@@ -467,6 +469,12 @@ class SubagentBatchRepository:
                     terminal = item.cancel_requested_at is not None or item.attempt >= batch.max_attempts
                     if item.cancel_requested_at is not None:
                         values.update(status="cancelled", completed_at=now)
+                    elif batch.execution_spec.get("lease_recovery_policy") == "conservative":
+                        # Even a leased item may have executed: running is only
+                        # acknowledged after launch. Neither state proves that
+                        # a missing result means no external effect occurred.
+                        terminal = False
+                        values.update(status="outcome_unknown", error="Worker lease expired; execution outcome unknown. Automatic replay is blocked.")
                     elif item.attempt >= batch.max_attempts:
                         values.update(status="failed", error=item.error or "Execution lease expired after the maximum retry count", completed_at=now)
                     else:
@@ -781,10 +789,11 @@ class SubagentBatchRepository:
                     ).scalars()
                 )
                 for item in items:
+                    unknown = item.status == "outcome_unknown"
                     item.cancel_requested_at = now
                     item.updated_at = now
                     item.status = "cancelled"
-                    item.error = "Cancelled by user"
+                    item.error = "Cancelled by user; previous execution outcome remains unknown" if unknown else "Cancelled by user"
                     item.lease_owner = None
                     item.lease_expires_at = None
                     item.completed_at = now

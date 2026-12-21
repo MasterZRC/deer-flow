@@ -9,6 +9,9 @@ Regression: `tests/test_subagent_capacity.py`.
 
 Optional batch dependencies and one-shot follow-up reuse batch claims and AgentRuns.
 See [behavior and ownership](../../../../docs/BATCH_CONTINUATION.md): keep one execution lease and check conversation state before admission; never persist live capabilities.
+Admission freezes `lease_recovery_policy` in `execution_spec`; conservative expiry
+quarantines claimed items as `outcome_unknown`. Missing policy keeps legacy retry;
+ordinary failures/timeouts are unchanged. See the same contract for limits.
 
 Accumulate validated ToolMessage knowledge across values frames in
 `SubagentResult.knowledge_sources`: at most 100 sources, deduplicated by evidence ID.

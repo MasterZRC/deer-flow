@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 
 from deerflow.config.subagent_batches_config import SubagentBatchesConfig
 from deerflow.config.subagent_runtime_config import SubagentRuntimeConfig
@@ -17,6 +18,26 @@ from deerflow.subagents.capacity import SubagentExecutionCapacity
 from deerflow.utils import assembly_io
 
 _MISSING = object()
+
+
+def test_lease_recovery_policy_is_opt_in_and_validated():
+    assert SubagentBatchesConfig().lease_recovery_policy == "retry"
+    with pytest.raises(ValidationError):
+        SubagentBatchesConfig(lease_recovery_policy="invalid")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("policy", ["retry", "conservative"])
+async def test_submit_freezes_host_lease_policy_without_mutating_caller_spec(policy):
+    repository = SimpleNamespace(create_batch=AsyncMock(return_value={"id": "batch"}))
+    service = SubagentBatchService(repository=repository, config=SubagentBatchesConfig(lease_recovery_policy=policy), runtime_config=SubagentRuntimeConfig())
+    request = _request()
+    caller_policy = "conservative" if policy == "retry" else "retry"
+    request.execution_spec["lease_recovery_policy"] = caller_policy
+    await service.submit(request)
+    stored = repository.create_batch.await_args.kwargs["execution_spec"]
+    assert stored == {**request.execution_spec, "lease_recovery_policy": policy}
+    assert request.execution_spec["lease_recovery_policy"] == caller_policy
 
 
 @pytest.fixture

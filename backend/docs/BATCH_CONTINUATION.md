@@ -52,6 +52,30 @@ path. Claim ownership/expiry lives only in the existing execution-lease table.
 Completed item results remain available. The Web panel discovers follow-up Runs
 through existing observers; refresh never launches work. Chat Stop remains available.
 
+## Conservative lease recovery
+
+`subagent_batches.lease_recovery_policy` defaults to `retry`. Set it to
+`conservative` before submitting a batch to stop automatic replay after a lease
+expires. Admission freezes the host policy in the existing `execution_spec` JSON;
+config changes do not alter saved batches, and legacy batches keep `retry`.
+
+An expired `leased` or `running` item becomes `outcome_unknown`, including at the
+retry limit. Recovery retains its attempt count and any completed siblings.
+Dependents and follow-up wait; independent items can continue. Unknown items
+cannot be retried manually. Explicit cancellation abandons them without undoing
+external effects. There is no result reconciliation operation in this change.
+
+A committed claim means execution may have started: a crash before actual launch
+also yields unknown. Ordinary recorded failures, timeouts and explicit retries of
+failed items keep existing behavior. This policy only changes expired-lease
+recovery; it does not guarantee exactly-once effects or make arbitrary writes safe.
+
+No schema migration is needed. Upgrade all workers before enabling the policy;
+older workers ignore it. Finish or explicitly cancel outstanding opted-in batches
+before a downgrade. The process regression covers a single Gateway with SQLite: a fixed
+local tool commits to a separate database, the Gateway is killed before saving
+the result, and restart preserves one write with the dependent still waiting.
+
 ## Upgrade and verification
 
 Migration `0052_batch_continuation` adds dependency edges and nullable follow-up data,

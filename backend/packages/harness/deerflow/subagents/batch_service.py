@@ -330,7 +330,7 @@ class SubagentBatchService:
             max_live_items=max_live,
             max_running_items=max_running,
             max_attempts=self._config.max_attempts,
-            execution_spec=request.execution_spec,
+            execution_spec={**request.execution_spec, "lease_recovery_policy": self._config.lease_recovery_policy},
             **({"continuation": continuation} if continuation is not None else {}),
         )
 

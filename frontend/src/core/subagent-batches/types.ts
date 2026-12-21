@@ -12,10 +12,14 @@ export type SubagentBatchItemStatus =
   | "leased"
   | "running"
   | "succeeded"
+  | "outcome_unknown"
   | "failed"
   | "cancelled";
 
-export type SubagentBatchCounts = Record<SubagentBatchItemStatus, number>;
+export type SubagentBatchCounts = Record<
+  Exclude<SubagentBatchItemStatus, "outcome_unknown">,
+  number
+> & { outcome_unknown?: number };
 
 export type SubagentBatch = {
   id: string;

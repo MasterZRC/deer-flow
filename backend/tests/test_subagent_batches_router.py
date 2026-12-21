@@ -94,7 +94,8 @@ async def test_list_and_detail_are_owner_scoped(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_item_list_route_never_reads_full_results(monkeypatch, tmp_path) -> None:
+@pytest.mark.parametrize("status", ["succeeded", "outcome_unknown"])
+async def test_item_list_route_never_reads_full_results(monkeypatch, tmp_path, status) -> None:
     # The workspace polls this route every 2 s; only the JSONL export may pay
     # for full reports, evidence JSON and prompts.
     await init_engine_from_config(DatabaseConfig(backend="sqlite", sqlite_dir=str(tmp_path)))
@@ -116,7 +117,7 @@ async def test_item_list_route_never_reads_full_results(monkeypatch, tmp_path) -
             execution_spec={},
         )
         async with get_session_factory()() as session:
-            await session.execute(update(SubagentBatchItemRow).where(SubagentBatchItemRow.batch_id == "batch-1").values(status="succeeded", result="full report", result_artifact={"knowledge_sources": {}}, result_preview="preview"))
+            await session.execute(update(SubagentBatchItemRow).where(SubagentBatchItemRow.batch_id == "batch-1").values(status=status, result="full report", result_artifact={"knowledge_sources": {}}, result_preview="preview"))
             await session.commit()
         monkeypatch.setattr(subagent_batches, "get_current_user", AsyncMock(return_value="user-1"))
         statements = []
@@ -124,7 +125,7 @@ async def test_item_list_route_never_reads_full_results(monkeypatch, tmp_path) -
         listener = lambda *args, **kwargs: statements.append(args[2])  # noqa: E731
         event.listen(sync_engine, "before_cursor_execute", listener)
         try:
-            items = await subagent_batches.list_batch_items.__wrapped__(thread_id="thread-1", batch_id="batch-1", request=_request(repo), offset=0, limit=100, status=None)
+            items = await subagent_batches.list_batch_items.__wrapped__(thread_id="thread-1", batch_id="batch-1", request=_request(repo), offset=0, limit=100, status=status)
         finally:
             event.remove(sync_engine, "before_cursor_execute", listener)
     finally:

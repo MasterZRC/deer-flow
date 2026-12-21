@@ -2101,6 +2101,8 @@ subagent_runtime:
 # - running: items from one batch allowed to hold real execution slots
 subagent_batches:
   enabled: false
+  # conservative: expired claims become outcome_unknown instead of retrying.
+  lease_recovery_policy: retry
   poll_interval_seconds: 1
   lease_seconds: 120
   max_items_per_batch: 5000
