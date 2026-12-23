@@ -260,9 +260,10 @@ Content-Type: application/json
 }
 ```
 
-The flag gives the planner a choice. The planner selects a single direct
-prerequisite with `artifact_from` in its `submit_task_decision` call.
-For example, it can submit this plan.
+The flag gives the planner a choice. If it supplies `artifact_from` in
+`submit_task_decision`, the key must appear in that Worker's `depends_on`.
+An unrelated key triggers the planner's one retry before submission.
+For example, the planner can submit this plan.
 
 ```json
 {

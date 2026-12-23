@@ -10,7 +10,7 @@ from langchain_core.tools import StructuredTool, tool
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import RetryPolicy
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
 from deerflow.agents.middlewares.input_sanitization_middleware import neutralize_untrusted_tags
 from deerflow.agents.middlewares.pii_redaction_middleware import redact_message_content
@@ -44,6 +44,12 @@ class ArtifactPlannedTask(PlannedTask):
         default=None,
         description=(f"Optional key from depends_on whose delivered file this Worker must read with read_prerequisite_artifact. Tell that prerequisite to present exactly one file of at most {MAX_PREREQUISITE_BYTES} bytes."),
     )
+
+    @model_validator(mode="after")
+    def validate_artifact_source(self):
+        if self.artifact_from is not None and self.artifact_from not in self.depends_on:
+            raise ValueError("artifact_from must name a direct dependency in depends_on")
+        return self
 
 
 class ArtifactTaskDecision(TaskDecision):

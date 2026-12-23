@@ -2197,6 +2197,44 @@ async def test_coordinator_bounds_retries_before_committing_a_decision(worker_ga
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("inspect_first", [False, True])
+async def test_coordinator_retries_unrelated_artifact_source_before_committing_one_plan(worker_gateway, monkeypatch, inspect_first):
+    from langchain_core.messages import AIMessage
+    from sqlalchemy import select
+
+    from deerflow.persistence.coordination.model import CoordinationExecutionRow
+
+    client, runs, state, _, _ = worker_gateway
+
+    def decision(source):
+        tasks = [
+            {"key": "quote", "objective": "Deliver items.csv"},
+            {"key": "total", "objective": "Sum the amounts", "depends_on": ["quote"], "artifact_from": source},
+        ]
+        return AIMessage(content="", tool_calls=[{"name": "submit_task_decision", "id": f"from-{source}", "args": {"tasks": tasks}}])
+
+    replies = [decision("unrelated"), decision("quote")]
+    if inspect_first:
+        replies.insert(0, AIMessage(content="", tool_calls=[{"name": "inspect_task", "id": "inspect", "args": {}}]))
+    model = Mock()
+    invoke = model.bind_tools.return_value.ainvoke = AsyncMock(side_effect=replies)
+    monkeypatch.setattr("app.gateway.coordinator_agent.create_chat_model", lambda **_: model)
+    url = "/api/coordination/tasks"
+    body = {"request_id": "retry-source", "coordinator": True, "objective": "Check the quote", "run": {"allow_artifact_handoff": True}}
+    root = (await client.post(url, json=body)).raise_for_status().json()
+    planner = await runs.wait(thread_id=root["assignment"]["thread_id"], run_id=root["execution"]["run_id"], timeout=8)
+    assert invoke.await_count == len(replies)
+    assert planner.status == "success"
+    task_id = root["task"]["id"]
+    quote, total = (await client.get(f"{url}/{task_id}")).raise_for_status().json()["children"]
+    assert total["depends_on"] == [quote["id"]]
+    async with state.coordination_workers.repo._sessions() as session:
+        plan = (await session.scalars(select(CoordinationExecutionRow.decision).filter_by(task_id=task_id))).one()
+    assert plan["task_ids"] == {"quote": quote["id"], "total": total["id"]}
+    assert plan["tasks"][1]["artifact_from"] == "quote"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("outcome", ["failed", "cancelled"])
 async def test_coordinator_does_not_admit_dependents_of_unsuccessful_prerequisite(worker_gateway, monkeypatch, outcome):
     import asyncio
