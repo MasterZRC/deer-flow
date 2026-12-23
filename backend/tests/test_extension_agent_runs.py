@@ -1873,7 +1873,27 @@ async def test_coordinator_recovers_its_decision_and_runs_dependent_workers(work
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("behavior", ["read", "skip", "forged-selector", "rbac-denied", "binary", "not-requested", "control-tags", "budget", "text-override", "binary-over-budget", "escaped-over-budget", "disabled", "exempt", "conflict"])
+@pytest.mark.skipif(os.name != "posix", reason="Local output capture requires POSIX")
+@pytest.mark.parametrize(
+    "behavior",
+    [
+        "read",
+        "overwrite-before-archive",
+        "skip",
+        "forged-selector",
+        "rbac-denied",
+        "binary",
+        "not-requested",
+        "control-tags",
+        "budget",
+        "text-override",
+        "binary-over-budget",
+        "escaped-over-budget",
+        "disabled",
+        "exempt",
+        "conflict",
+    ],
+)
 async def test_coordinator_handoff_after_overwrite_and_service_restart(worker_gateway, monkeypatch, behavior):
     import asyncio
     import base64
@@ -1925,7 +1945,7 @@ async def test_coordinator_handoff_after_overwrite_and_service_restart(worker_ga
                 if "encoding" not in data:
                     data = json.loads(data["content"])
                 received.append(data)
-                if behavior == "read":
+                if behavior in ("read", "overwrite-before-archive"):
                     total = sum(int(row["amount"]) for row in csv.DictReader(data["content"].splitlines()))
                     self.responses[1] = AIMessage(content=f"Total {total}")
             return super()._generate(messages, *args, **kwargs)
@@ -1977,6 +1997,8 @@ async def test_coordinator_handoff_after_overwrite_and_service_restart(worker_ga
         journal = runtime.context["__run_journal"]
         journal._remember_current_run_tool_calls(AIMessage(content="", tool_calls=[{"id": "present", "name": "present_files", "args": {}}]), caller="lead_agent")
         journal.on_tool_end(Command(update={"artifacts": ["/mnt/user-data/outputs/items.csv"], "messages": [ToolMessage("Presented", tool_call_id="present")]}), run_id=uuid4())
+        if behavior == "overwrite-before-archive":
+            await asyncio.to_thread((output / "items.csv").write_bytes, replacement)
 
     state.present_worker_report = deliver
     planner = Mock()
@@ -1999,8 +2021,10 @@ async def test_coordinator_handoff_after_overwrite_and_service_restart(worker_ga
     delivered = (await client.get(f"{url}/{source['id']}")).raise_for_status().json()
     (artifact,) = delivered["execution"]["artifacts"]
     live = get_paths().sandbox_outputs_dir(source["assignment"]["thread_id"], user_id=owner) / "items.csv"
-    await asyncio.to_thread(live.write_bytes, replacement)
-    assert (await client.get(artifact["url"])).content == original
+    if behavior != "overwrite-before-archive":
+        await asyncio.to_thread(live.write_bytes, replacement)
+    archived = (await client.get(artifact["url"])).raise_for_status().content
+    assert archived == (replacement if behavior == "overwrite-before-archive" else original)
     pending = await service.repo.prepare(owner, target["id"])
     assert pending == await service.repo.prepare(owner, target["id"])
     assert "artifact_handoff" not in delivered["execution"]
@@ -2009,8 +2033,8 @@ async def test_coordinator_handoff_after_overwrite_and_service_restart(worker_ga
         "source_execution_id": delivered["execution"]["id"],
         "artifact_id": artifact["id"],
         "source_path": "/mnt/user-data/outputs/items.csv",
-        "sha256": sha256(original).hexdigest(),
-        "size": len(original),
+        "sha256": sha256(archived).hexdigest(),
+        "size": len(archived),
         "last_read_execution_id": None,
     }
     before = (await client.get(f"{url}/{target['id']}")).raise_for_status().json()
@@ -2048,11 +2072,11 @@ async def test_coordinator_handoff_after_overwrite_and_service_restart(worker_ga
         assert not received and execution["artifact_handoff"] == unread
         return
     if behavior in ("binary", "control-tags"):
-        assert received == [{"encoding": "base64", "untrusted": True, "content": base64.b64encode(original).decode("ascii")}]
+        assert received == [{"encoding": "base64", "untrusted": True, "content": base64.b64encode(archived).decode("ascii")}]
     else:
-        assert received == [{"encoding": "utf-8", "untrusted": True, "content": original.decode()}]
-        if behavior == "read":
-            assert final["result_summary"] == "Total 300"
+        assert received == [{"encoding": "utf-8", "untrusted": True, "content": archived.decode()}]
+        if behavior in ("read", "overwrite-before-archive"):
+            assert final["result_summary"] == ("Total 900" if behavior == "overwrite-before-archive" else "Total 300")
     assert execution["artifact_handoff"] == {**unread, "last_read_execution_id": execution["id"]}
     assert "item,amount" not in json.dumps(final)
     assert await asyncio.to_thread(live.read_bytes) == replacement

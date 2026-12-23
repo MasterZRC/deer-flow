@@ -145,11 +145,11 @@ task revision and execution state from one database snapshot.
 The task can still change after the read. If cancellation returns HTTP 409,
 fetch the task again before deciding whether to retry.
 
-A completed task links to the producing run's messages. For presented output
-files, the Gateway stores the captured bytes with their SHA-256 hashes and
-producing execution. The owner's task artifact URL continues to serve those
-bytes after the source file changes. Capture uses the existing archive budgets
-of 50 files, 50 MiB per file and 100 MiB per execution. The execution reports
+A completed task links to the producing run's messages. `present_files`
+records output paths. After the run finishes, the Gateway reads those paths
+and archives the bytes with their SHA-256 hashes and producing execution.
+The owner's task artifact URL serves that snapshot. Capture is limited to
+50 files, 50 MiB per file and 100 MiB per execution. The execution reports
 `delivery_failed` if a presented file cannot be captured.
 
 Use `GET /api/coordination/tasks/{task_id}/artifacts` to list the task's
@@ -279,7 +279,12 @@ execution must have presented exactly one file of at most 8 KiB (8,192 bytes).
 If it presented no files, several files or a larger file, the receiving task
 fails before its Run starts. Check its `execution.error`.
 
-When preparing the receiving Worker, the Gateway pins the captured delivery.
+The receiving Worker reads the same archived version the owner can download.
+If the quote changes from 100 + 200 to 100 + 800 after `present_files` but
+before capture, both see a total of 900. If the change happens after capture,
+both see 300.
+
+When preparing the receiving Worker, the Gateway pins that snapshot.
 The Worker calls `read_prerequisite_artifact` without arguments. It receives
 untrusted data encoded as UTF-8 text or base64. The tool checks the current
 plan and grant, reads the stored bytes by ID and checks their size and
@@ -308,4 +313,4 @@ The receiving Worker's chat also links to the snapshot.
 
 The read record cannot establish how the model used the file. A task can
 succeed without reading it or report an incorrect total after a successful
-read. Check the reported amount against the original CSV independently.
+read. Check the reported amount against the archived CSV independently.
