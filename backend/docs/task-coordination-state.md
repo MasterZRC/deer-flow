@@ -243,10 +243,15 @@ Suppose one Worker prepares a quote and another totals it. Each has a separate
 workspace. Passing a path such as `/mnt/user-data/outputs/items.csv` in a reply
 does not give the second Worker the first Worker's file.
 
-To let the planner request a file, enable handoff when creating the root task.
-The receiving Worker's model can see the file contents, which can also appear
-in its tool messages and checkpoints. Enable this only for files you intend
-to share with that Worker.
+The task owner opts in when creating the root task. The receiving Worker's
+model can see the unredacted file, which can also appear in tool messages
+and checkpoints. Enable this only for files you intend to share.
+
+If `pii_redaction.enabled` is true, the deployment operator must also set
+`pii_redaction.allow_raw_artifact_handoff: true` in `config.yaml`. Otherwise
+the planner accepts only text dependencies, even with the owner's opt-in.
+This exception allows the exact archived bytes in both UTF-8 and base64.
+The planner still receives redacted user text.
 
 ```http
 POST /api/coordination/tasks
@@ -293,6 +298,13 @@ SHA-256. Replacing the working file or restarting the Gateway leaves the
 selected version unchanged. A new input to the root invalidates reads
 under the earlier plan. Revoking a grant stops subsequent reads. It
 cannot recall data already returned.
+
+The Gateway checks the deployment policy when building the receiving Worker
+and again on every read, including after a restart. A blocked handoff stops
+that Worker before its model runs. If the operator withdraws permission during
+a run or the policy becomes unreadable, the tool returns an error and leaves
+`last_read_execution_id` unchanged. Existing messages and checkpoints can
+still contain bytes returned earlier.
 
 Tool authorization and output limits still apply. If the encoded response
 exceeds the configured limit, the tool fails without returning a partial

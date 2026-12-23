@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from deerflow.agents.middlewares.input_sanitization_middleware import neutralize_untrusted_tags
 from deerflow.agents.middlewares.pii_redaction_middleware import redact_message_content
+from deerflow.config.app_config import get_app_config
 from deerflow.coordination_runtime import is_coordination_worker_context
 from deerflow.models.factory import create_chat_model
 from deerflow.persistence.coordination.workers import MAX_PREREQUISITE_BYTES
@@ -88,9 +89,9 @@ _PLANNING_PROMPT = SystemMessage(
 
 
 def build_coordinator_factory(workers, owner, task_id, execution_id, grant_id, assistant_id, check_model_access, *, allow_artifact_handoff=False):
-    decision_type = ArtifactTaskDecision if allow_artifact_handoff else TaskDecision
-
     def factory(*, config, app_config):
+        decision_type = ArtifactTaskDecision if allow_artifact_handoff and app_config.pii_redaction.permits_raw_artifact_handoff else TaskDecision
+
         async def submit_task_decision(tasks: list[PlannedTask], *, run_id: str):
             """Commit subtasks and their dependencies as one decision."""
             normalized = decision_type(tasks=tasks).model_dump(mode="json")
@@ -180,6 +181,7 @@ class _ReadPrerequisite(BaseModel):
 
 
 _BUDGET_ERROR = "Prerequisite artifact exceeds the configured tool output budget"
+_REDACTION_ERROR = "PII redaction policy blocks raw artifact handoff"
 
 
 def _file_data(encoding: str, content: str) -> str:
@@ -205,6 +207,8 @@ def build_artifact_worker_factory(owner: str, thread_id: str, size: int, read: C
     def factory(*, config, app_config):
         from deerflow.agents.lead_agent.agent import assemble_lead_agent
 
+        if not app_config.pii_redaction.permits_raw_artifact_handoff:
+            raise PermissionError(_REDACTION_ERROR)
         run_id = config["context"]["run_id"]
         budget = app_config.tool_output
         max_chars = len(_file_data("base64", "")) + 4 * ((size + 2) // 3)
@@ -215,6 +219,13 @@ def build_artifact_worker_factory(owner: str, thread_id: str, size: int, read: C
             context = runtime.context
             if not is_coordination_worker_context(context) or context.get("is_subagent") or context.get("run_id") != run_id or context.get("thread_id") != thread_id or resolve_runtime_user_id(runtime) != owner:
                 raise PermissionError("Artifact handoff is restricted to the assigned worker")
+            # A running Worker keeps its config snapshot, but an operator can revoke raw reads.
+            try:
+                current = await asyncio.to_thread(get_app_config, use_runtime_override=False)
+            except Exception:
+                raise PermissionError("Artifact handoff policy is unavailable") from None
+            if not current.pii_redaction.permits_raw_artifact_handoff:
+                raise PermissionError(_REDACTION_ERROR)
             return await read(run_id, lambda content: _encode_file(content, max_chars))
 
         name = read_prerequisite_artifact.name
